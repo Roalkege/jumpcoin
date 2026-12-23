@@ -14,6 +14,15 @@ CLEARNET_BOOTSTRAP_FILE="/etc/jumpcoin/clearnet-bootstrap-peers"
 
 log() { printf '[entrypoint] %s\n' "$*"; }
 
+# The data directory is writable by the unprivileged wallet user.  Edit files
+# there as that user, so a planted symlink cannot redirect a write by root.
+as_wallet_user() { setpriv --reuid=jumpcoin --regid=jumpcoin --init-groups "$@"; }
+
+if [[ -L "${CONF_FILE}" ]]; then
+    log "ERROR: ${CONF_FILE} is a symlink - refusing to modify it as root"
+    exit 1
+fi
+
 # -----------------------------------------------------------------------
 # 1. Make runtime dirs writable for the unprivileged user
 # -----------------------------------------------------------------------
@@ -104,7 +113,7 @@ else
     # wallet, otherwise the Send/Receive/Staking tabs disappear).
     if grep -q '^[[:space:]]*disablewallet=1' "${CONF_FILE}"; then
         log "Re-enabling wallet in existing ${CONF_FILE}"
-        sed -i 's/^[[:space:]]*disablewallet=1/# disablewallet=1 (was: 1, now enabled)/' "${CONF_FILE}"
+        as_wallet_user sed -i 's/^[[:space:]]*disablewallet=1/# disablewallet=1 (was: 1, now enabled)/' "${CONF_FILE}"
         chown jumpcoin:jumpcoin "${CONF_FILE}"
     fi
 fi
@@ -112,7 +121,7 @@ fi
 # Older images wrote bare options (e.g. "noonion"), which v28 rejects.
 if grep -Eq '^[a-z][a-z0-9]*[[:space:]]*$' "${CONF_FILE}"; then
     log "Converting bare options in ${CONF_FILE} to option=1"
-    sed -i -E 's/^([a-z][a-z0-9]*)[[:space:]]*$/\1=1/' "${CONF_FILE}"
+    as_wallet_user sed -i -E 's/^([a-z][a-z0-9]*)[[:space:]]*$/\1=1/' "${CONF_FILE}"
     chown jumpcoin:jumpcoin "${CONF_FILE}"
 fi
 
@@ -123,11 +132,10 @@ fi
 # config file.
 if grep -q '^# User-supplied args:' "${CONF_FILE}"; then
     if [[ -n "${DAEMON_ARGS:-}" ]]; then
-        cp -p "${CONF_FILE}" "${CONF_FILE}.bak"
+        as_wallet_user cp -p "${CONF_FILE}" "${CONF_FILE}.bak"
         log "DAEMON_ARGS now apply on every start; removing the old copy from ${CONF_FILE} (backup: jumpcoin.conf.bak):"
         sed -n '/^# User-supplied args:/,/^[[:space:]]*$/{/^#/d;/^[[:space:]]*$/d;s/^\([^=]*\(pass\|auth\|user\)[^=]*\)=.*/\1=****/;s/^/[entrypoint]   /;p}' "${CONF_FILE}"
-        sed -i '/^# User-supplied args:/,/^[[:space:]]*$/d' "${CONF_FILE}"
-        chown jumpcoin:jumpcoin "${CONF_FILE}" "${CONF_FILE}.bak"
+        as_wallet_user sed -i '/^# User-supplied args:/,/^[[:space:]]*$/d' "${CONF_FILE}"
     else
         # Never drop these silently: they may contain onlynet=onion.
         log "WARNING: ${CONF_FILE} still contains options from an earlier DAEMON_ARGS; edit the file to remove them"
@@ -173,9 +181,8 @@ if [[ "${RPC_EXPOSE:-false}" == "true" ]]; then
         # rpcallowip entries add up, and older images defaulted to 0.0.0.0/0.
         # Drop them from the config so WALLET_RPCALLOWIP is authoritative.
         if grep -Eq '^[[:space:]]*rpcallowip[[:space:]]*=' "${CONF_FILE}"; then
-            cp -p "${CONF_FILE}" "${CONF_FILE}.rpc.bak"
-            sed -i -E '/^[[:space:]]*rpcallowip[[:space:]]*=/d' "${CONF_FILE}"
-            chown jumpcoin:jumpcoin "${CONF_FILE}" "${CONF_FILE}.rpc.bak"
+            as_wallet_user cp -p "${CONF_FILE}" "${CONF_FILE}.rpc.bak"
+            as_wallet_user sed -i -E '/^[[:space:]]*rpcallowip[[:space:]]*=/d' "${CONF_FILE}"
         fi
         log "RPC accepts connections from ${WALLET_RPCALLOWIP}"
         JUMPCOIN_RPC_ARGS="-rpcbind=0.0.0.0 -rpcallowip=${WALLET_RPCALLOWIP}"
@@ -258,7 +265,7 @@ if [[ -r "${CLEARNET_BOOTSTRAP_FILE}" ]] && onion_only; then
         if grep -Fqx "addnode=${_peer}" "${CONF_FILE}"; then
             log "Onion-only: removing clearnet bootstrap peer ${_peer}"
             _escaped="${_peer//./\\.}"
-            sed -i "/^addnode=${_escaped}\$/d" "${CONF_FILE}"
+            as_wallet_user sed -i "/^addnode=${_escaped}\$/d" "${CONF_FILE}"
         fi
     done < "${CLEARNET_BOOTSTRAP_FILE}"
 fi

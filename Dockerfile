@@ -229,12 +229,14 @@ RUN mkdir -p /opt/novnc /opt/websockify \
     && chmod +x /opt/websockify/websockify.py
 
 # Copy binaries from the build stage and fail early on missing libraries.
+# The GUI creates a data directory even for --version; keep it out of the image.
 COPY --from=builder /install/usr/local/bin/ /usr/local/bin/
 RUN for bin in jumpcoind jumpcoin-qt jumpcoin-cli jumpcoin-tx jumpcoin-wallet; do \
         if ldd "/usr/local/bin/${bin}" | grep 'not found'; then exit 1; fi; \
     done \
     && jumpcoind --version \
-    && QT_QPA_PLATFORM=offscreen jumpcoin-qt --version
+    && HOME=/tmp/version-check QT_QPA_PLATFORM=offscreen jumpcoin-qt --version \
+    && rm -rf /tmp/version-check
 
 # Container layout
 # Ubuntu 24.04 images ship an "ubuntu" user that already occupies UID 1000.
