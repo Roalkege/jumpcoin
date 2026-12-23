@@ -125,7 +125,7 @@ if grep -q '^# User-supplied args:' "${CONF_FILE}"; then
     if [[ -n "${DAEMON_ARGS:-}" ]]; then
         cp -p "${CONF_FILE}" "${CONF_FILE}.bak"
         log "DAEMON_ARGS now apply on every start; removing the old copy from ${CONF_FILE} (backup: jumpcoin.conf.bak):"
-        sed -n '/^# User-supplied args:/,/^[[:space:]]*$/{/^#/d;/^[[:space:]]*$/d;s/^/[entrypoint]   /;p}' "${CONF_FILE}"
+        sed -n '/^# User-supplied args:/,/^[[:space:]]*$/{/^#/d;/^[[:space:]]*$/d;s/^\([^=]*\(pass\|auth\|user\)[^=]*\)=.*/\1=****/;s/^/[entrypoint]   /;p}' "${CONF_FILE}"
         sed -i '/^# User-supplied args:/,/^[[:space:]]*$/d' "${CONF_FILE}"
         chown jumpcoin:jumpcoin "${CONF_FILE}" "${CONF_FILE}.bak"
     else
@@ -160,11 +160,23 @@ fi
 # rpcbind in addition to rpcallowip to accept other hosts.
 export JUMPCOIN_RPC_ARGS=""
 if [[ "${RPC_EXPOSE:-false}" == "true" ]]; then
-    # The config file wins over RPC_PASSWORD once it exists, so check that.
-    _rpc_password="$(sed -n 's/^[[:space:]]*rpcpassword[[:space:]]*=[[:space:]]*//p' "${CONF_FILE}" | head -n 1)"
-    if [[ -z "${_rpc_password}" || "${_rpc_password}" == "jumpcoin" ]]; then
-        log "ERROR: RPC_EXPOSE ignored - rpcpassword in ${CONF_FILE} is empty or the default"
+    # The config file wins over RPC_PASSWORD once it exists, and DAEMON_ARGS
+    # win over both.  Check every candidate, trimmed like the daemon does.
+    _rpc_passwords="$(
+        { sed -n 's/^[[:space:]]*rpcpassword[[:space:]]*=/=/p' "${CONF_FILE}"
+          printf '%s\n' "${DAEMON_ARGS:-}" | tr -s '[:space:]' '\n' | sed -n 's/^-*rpcpassword=/=/p'
+        } | sed 's/^=[[:space:]]*//; s/[[:space:]]*$//; s/^/=/'
+    )"
+    if [[ -z "${_rpc_passwords}" ]] || grep -Eqx '=(jumpcoin)?' <<< "${_rpc_passwords}"; then
+        log "ERROR: RPC_EXPOSE ignored - the RPC password is empty or the default (see rpcpassword in ${CONF_FILE})"
     else
+        # rpcallowip entries add up, and older images defaulted to 0.0.0.0/0.
+        # Drop them from the config so WALLET_RPCALLOWIP is authoritative.
+        if grep -Eq '^[[:space:]]*rpcallowip[[:space:]]*=' "${CONF_FILE}"; then
+            cp -p "${CONF_FILE}" "${CONF_FILE}.rpc.bak"
+            sed -i -E '/^[[:space:]]*rpcallowip[[:space:]]*=/d' "${CONF_FILE}"
+            chown jumpcoin:jumpcoin "${CONF_FILE}" "${CONF_FILE}.rpc.bak"
+        fi
         log "RPC accepts connections from ${WALLET_RPCALLOWIP}"
         JUMPCOIN_RPC_ARGS="-rpcbind=0.0.0.0 -rpcallowip=${WALLET_RPCALLOWIP}"
     fi
