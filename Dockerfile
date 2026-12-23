@@ -229,13 +229,15 @@ RUN mkdir -p /opt/novnc /opt/websockify \
     && chmod +x /opt/websockify/websockify.py
 
 # Copy binaries from the build stage and fail early on missing libraries.
-# The GUI creates a data directory even for --version; keep it out of the image.
+# Both programs create a data directory even for --version; keep it out of the
+# image.
 COPY --from=builder /install/usr/local/bin/ /usr/local/bin/
 RUN for bin in jumpcoind jumpcoin-qt jumpcoin-cli jumpcoin-tx jumpcoin-wallet; do \
         if ldd "/usr/local/bin/${bin}" | grep 'not found'; then exit 1; fi; \
     done \
+    && export HOME=/tmp/version-check \
     && jumpcoind --version \
-    && HOME=/tmp/version-check QT_QPA_PLATFORM=offscreen jumpcoin-qt --version \
+    && QT_QPA_PLATFORM=offscreen jumpcoin-qt --version \
     && rm -rf /tmp/version-check
 
 # Container layout
