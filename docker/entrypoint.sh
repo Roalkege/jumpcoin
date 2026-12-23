@@ -26,16 +26,20 @@ fi
 # -----------------------------------------------------------------------
 # 1. Make runtime dirs writable for the unprivileged user
 # -----------------------------------------------------------------------
-mkdir -p /home/jumpcoin/.supervisor /home/jumpcoin/Desktop
+# supervisord writes its log and pid file here as root, so start from a fresh
+# directory.  No wallet process is running yet.
+rm -rf /home/jumpcoin/.supervisor
+mkdir -p /home/jumpcoin/.supervisor
 # Skip read-only bind mounts (e.g. user-supplied peers.dat) when
 # fixing ownership; chown on a :ro file would fail and abort the script.
-chown -R jumpcoin:jumpcoin /home/jumpcoin 2>/dev/null \
-    || find /home/jumpcoin -xdev -writable -exec chown jumpcoin:jumpcoin {} +
+chown -hR jumpcoin:jumpcoin /home/jumpcoin 2>/dev/null \
+    || find /home/jumpcoin -xdev ! -type l -writable -exec chown -h jumpcoin:jumpcoin {} +
 
 # Desktop shortcut so the user can re-launch the wallet if it ever
 # crashes (supervisord restarts it automatically, but the user may not
 # want to wait for the autorestart delay).
-cat > /home/jumpcoin/Desktop/jumpcoin-qt.desktop <<'EOF'
+as_wallet_user mkdir -p /home/jumpcoin/Desktop
+as_wallet_user tee /home/jumpcoin/Desktop/jumpcoin-qt.desktop >/dev/null <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Jumpcoin-Qt
@@ -45,12 +49,11 @@ Icon=bitcoin
 Terminal=false
 Categories=Office;Finance;Network;
 EOF
-chmod +x /home/jumpcoin/Desktop/jumpcoin-qt.desktop
-chown jumpcoin:jumpcoin /home/jumpcoin/Desktop/jumpcoin-qt.desktop
+as_wallet_user chmod +x /home/jumpcoin/Desktop/jumpcoin-qt.desktop
 
 # Also try to fix /var/run and /var/log/supervisor ownership - this
 # works in most cases but may fail on some host kernels (harmless)
-chown -R jumpcoin:jumpcoin /var/run /var/log/supervisor /var/lock 2>/dev/null || true
+chown -hR jumpcoin:jumpcoin /var/run /var/log/supervisor /var/lock 2>/dev/null || true
 
 # -----------------------------------------------------------------------
 # 1b. One-time upgrade of a Jumpcoin 13.x data directory
@@ -75,7 +78,7 @@ if [[ -d "${DATA_DIR}/blocks/index" && ! -e "${DATA_DIR}/settings.json" ]]; then
             mv "${DATA_DIR}/${_item}" "${BACKUP_DIR}/"
         fi
     done
-    chown -R jumpcoin:jumpcoin "${BACKUP_DIR}" 2>/dev/null || true
+    chown -hR jumpcoin:jumpcoin "${BACKUP_DIR}" 2>/dev/null || true
     log "The blockchain will be downloaded again; the wallet stays in place"
 fi
 
@@ -106,7 +109,7 @@ port=${P2P_PORT}
 daemon=0
 server=1
 EOF
-    chown jumpcoin:jumpcoin "${CONF_FILE}"
+    chown -h jumpcoin:jumpcoin "${CONF_FILE}"
 else
     # Existing config: make sure the wallet is enabled (jumpcoin-qt is
     # the only process inside the container, so it MUST own the
@@ -114,7 +117,7 @@ else
     if grep -q '^[[:space:]]*disablewallet=1' "${CONF_FILE}"; then
         log "Re-enabling wallet in existing ${CONF_FILE}"
         as_wallet_user sed -i 's/^[[:space:]]*disablewallet=1/# disablewallet=1 (was: 1, now enabled)/' "${CONF_FILE}"
-        chown jumpcoin:jumpcoin "${CONF_FILE}"
+        chown -h jumpcoin:jumpcoin "${CONF_FILE}"
     fi
 fi
 
@@ -122,7 +125,7 @@ fi
 if grep -Eq '^[a-z][a-z0-9]*[[:space:]]*$' "${CONF_FILE}"; then
     log "Converting bare options in ${CONF_FILE} to option=1"
     as_wallet_user sed -i -E 's/^([a-z][a-z0-9]*)[[:space:]]*$/\1=1/' "${CONF_FILE}"
-    chown jumpcoin:jumpcoin "${CONF_FILE}"
+    chown -h jumpcoin:jumpcoin "${CONF_FILE}"
 fi
 
 # DAEMON_ARGS are passed on the command line by start-jumpcoin-qt, so changes
@@ -153,7 +156,7 @@ if [[ -x /usr/bin/tor ]]; then
     if [[ "${_tor_override}" == "false" ]] && ! grep -q '^proxy=' "${CONF_FILE}" 2>/dev/null; then
         log "Tor variant detected: adding proxy=127.0.0.1:9050 (clearnet+onion). Use DAEMON_ARGS=-onlynet=onion for onion-only, or -noonion to disable."
         printf '\nproxy=127.0.0.1:9050\n' >> "${CONF_FILE}"
-        chown jumpcoin:jumpcoin "${CONF_FILE}"
+        chown -h jumpcoin:jumpcoin "${CONF_FILE}"
     fi
 fi
 
@@ -222,7 +225,7 @@ if [[ -x /usr/bin/tor ]] \
         fi
     done < "${TOR_BOOTSTRAP_FILE}"
     if [[ "${_bootstrap_changed}" == "true" ]]; then
-        chown jumpcoin:jumpcoin "${CONF_FILE}"
+        chown -h jumpcoin:jumpcoin "${CONF_FILE}"
     fi
 fi
 
@@ -252,7 +255,7 @@ if [[ "${CLEARNET_BOOTSTRAP_ENABLED:-true}" != "false" ]] \
         fi
     done < "${CLEARNET_BOOTSTRAP_FILE}"
     if [[ "${_bootstrap_changed}" == "true" ]]; then
-        chown jumpcoin:jumpcoin "${CONF_FILE}"
+        chown -h jumpcoin:jumpcoin "${CONF_FILE}"
     fi
 fi
 
@@ -273,24 +276,22 @@ fi
 # -----------------------------------------------------------------------
 # 3. VNC password (the .vnc dir must be writable by jumpcoin)
 # -----------------------------------------------------------------------
-mkdir -p "$(dirname "${VNC_PASSWD_FILE}")"
-chown -R jumpcoin:jumpcoin "$(dirname "${VNC_PASSWD_FILE}")"
+as_wallet_user mkdir -p "$(dirname "${VNC_PASSWD_FILE}")"
 # Remove stale lock/pid files from a previous container run
 find "$(dirname "${VNC_PASSWD_FILE}")" -maxdepth 1 \( -name '*.pid' -o -name '*.log' \) -delete 2>/dev/null || true
 if [[ ! -f "${VNC_PASSWD_FILE}" ]] || [[ ! -s "${VNC_PASSWD_FILE}" ]]; then
     if [[ -n "${VNC_PASSWORD:-}" ]]; then
         log "Setting VNC password"
         printf '%s\n%s\n' "${VNC_PASSWORD}" "${VNC_PASSWORD}" \
-            | vncpasswd -f > "${VNC_PASSWD_FILE}"
+            | vncpasswd -f | as_wallet_user tee "${VNC_PASSWD_FILE}" >/dev/null
     else
         log "No VNC_PASSWORD set - VNC runs without authentication (SecurityTypes=None)"
         # When no password is set we need to switch to SecurityTypes=None,
         # otherwise VncAuth will reject every client.
         export VNC_SECURITY_TYPES="None"
-        : > "${VNC_PASSWD_FILE}"
+        as_wallet_user truncate -s 0 "${VNC_PASSWD_FILE}"
     fi
-    chmod 600 "${VNC_PASSWD_FILE}"
-    chown jumpcoin:jumpcoin "${VNC_PASSWD_FILE}"
+    as_wallet_user chmod 600 "${VNC_PASSWD_FILE}"
 fi
 
 # TigerVNC requires an explicit opt-in to run without authentication
