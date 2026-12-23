@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Compose uses the `:beta-tor` image name and no longer mounts `peers.dat`,
   which prevented the wallet from saving learned peers.
 
+### Removed
+
+- **13.2.0 source tree** (`src/`, `depends/`, `doc/`, `qa/` and the related
+  build files): the image is built from the official repository, so nothing
+  used it any more.
+
 ### Added
 
 - **Automatic 13.x data directory upgrade** (`docker/entrypoint.sh`): move the
@@ -309,7 +315,7 @@ image variant.
 ## Historical (pre-Docker)
 
 Versions before 1.0.0 refer to the **Coin source tree** that this
-repository carries (`src/`).  They are not Docker image tags; they
+repository carried (`src/`) until the move to v28.  They are not Docker image tags; they
 exist here only for reference.
 
 ### [Jumpcoin 2.0] - 2018-03-19
