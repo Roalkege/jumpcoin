@@ -61,6 +61,10 @@ services:
       RPC_PASSWORD: "jumpcoin"          # CHANGE ME
       RPC_PORT: "31240"
       P2P_PORT: "31242"
+      # RPC is only reachable inside the container by default.  To use it from
+      # the host, set RPC_EXPOSE, a non-default rpcpassword in jumpcoin.conf
+      # and the Docker network as allowed source, e.g. "172.16.0.0/12".
+      # RPC_EXPOSE: "true"
       WALLET_RPCALLOWIP: "127.0.0.1"
       VNC_PORT: "5900"
       NOVNC_PORT: "6080"

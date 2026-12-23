@@ -142,11 +142,10 @@ Override the default via `DAEMON_ARGS`:
 | Onion **only**                  | `-onlynet=onion`              |
 | Ignore the bundled tor          | `-noonion`                    |
 
-> **First-start only:** Both the auto-proxy and any `DAEMON_ARGS` are
-> written into `jumpcoin.conf` only when the file does not yet exist.
-> Changes on subsequent restarts are ignored (the entrypoint logs a
-> warning).  To apply new settings, stop the container, delete
-> `data/.jumpcoin/jumpcoin.conf`, and restart.
+`DAEMON_ARGS` are passed to the wallet on every start, so changing them only
+requires recreating the container.  Options left in `jumpcoin.conf` by older
+images are removed (with a backup) as soon as `DAEMON_ARGS` is set.  Other
+settings, such as the RPC password, are only written when the file is created.
 
 Example for onion-only on the `:tor` tag:
 
@@ -187,6 +186,12 @@ docker exec jumpcoin-qt pgrep -af tor
 
 The image uses the `tor` package from the Tor Project's own repository with
 stock SOCKS5 + control port settings.  It never acts as a relay or exit.
+
+### Staking and the dev fund
+
+By default 20% of each staking reward (0.4 of 2 JUMP) goes to the Jumpcoin dev
+fund.  This is the upstream default, unchanged from 13.x.  Set
+`DAEMON_ARGS=-donatetodevfund=0` to keep the full reward.
 
 #### Where is the data?
 
@@ -319,7 +324,7 @@ scp peers.dat root@<unraid>:/mnt/user/appdata/jumpcoin/.jumpcoin/peers.dat
    |----------|-------|
    | `RPC_PASSWORD` | a strong password — **change this if you expose port 31240** |
    | `VNC_PASSWORD` | a strong password (otherwise the noVNC web UI is open to anyone on your LAN) |
-   | `WALLET_RPCALLOWIP` | `127.0.0.1/32` (default, localhost only) — widen only if you need external RPC access |
+   | `WALLET_RPCALLOWIP` | `127.0.0.1/32` (default, localhost only) — widen only if you need external RPC access; this also needs `RPC_EXPOSE=true` and a non-default `rpcpassword` |
 
 7. **Container size** → set **Memory limit** to `4096` MB and
    **CPU weight** to `200` (or whatever fits your box).

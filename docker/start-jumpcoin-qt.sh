@@ -20,7 +20,17 @@ if [[ -x /usr/bin/tor ]]; then
     fi
 fi
 
+# Split DAEMON_ARGS on whitespace without glob expansion.  Options are accepted
+# with or without leading dashes, e.g. "-onlynet=onion maxconnections=20".
+read -r -a _raw_args <<< "$(printf '%s' "${JUMPCOIN_RPC_ARGS:-} ${DAEMON_ARGS:-}" | tr '\n' ' ')"
+extra_args=()
+for _arg in "${_raw_args[@]}"; do
+    _arg="${_arg#-}"
+    extra_args+=("-${_arg#-}")
+done
+
 exec /usr/local/bin/jumpcoin-qt \
     -conf="${HOME}/.jumpcoin/jumpcoin.conf" \
     -datadir="${HOME}/.jumpcoin" \
-    -printtoconsole
+    -printtoconsole \
+    "${extra_args[@]}"

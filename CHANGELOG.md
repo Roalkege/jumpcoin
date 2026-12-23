@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Berkeley DB 6.2.32 stays linked in, so a 13.x `wallet.dat` opens without
   migration.
 - Pre-release tags publish `:beta` / `:beta-tor` and no longer move `:tor`.
+- `DAEMON_ARGS` are passed on every start instead of being written to
+  `jumpcoin.conf` once.
+- RPC only listens inside the container unless `RPC_EXPOSE=true`, which is
+  refused with the default password.
 - Compose uses the `:beta-tor` image name and no longer mounts `peers.dat`,
   which prevented the wallet from saving learned peers.
 
@@ -34,7 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **Unclean wallet shutdown** (`docker/supervisord.conf`, `docker-compose.yml`):
   allow up to 150 seconds for flushing instead of killing the wallet after 10.
-- Bare options such as `noonion` are written as `noonion=1`, as v28 requires.
+- Bare options such as `noonion` in an existing config become `noonion=1`, as
+  v28 requires.
+- Switching to `onlynet=onion` removes the bundled clearnet peers.
+- Stop writing `fallbackfee`, which v28 does not know.
 
 ---
 

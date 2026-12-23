@@ -96,7 +96,6 @@ listen=1
 port=${P2P_PORT}
 daemon=0
 server=1
-fallbackfee=0.0002
 EOF
     chown jumpcoin:jumpcoin "${CONF_FILE}"
 else
@@ -115,6 +114,24 @@ if grep -Eq '^[a-z][a-z0-9]*[[:space:]]*$' "${CONF_FILE}"; then
     log "Converting bare options in ${CONF_FILE} to option=1"
     sed -i -E 's/^([a-z][a-z0-9]*)[[:space:]]*$/\1=1/' "${CONF_FILE}"
     chown jumpcoin:jumpcoin "${CONF_FILE}"
+fi
+
+# DAEMON_ARGS are passed on the command line by start-jumpcoin-qt, so changes
+# apply on every container start.  Older images copied them into jumpcoin.conf
+# once; drop that block, or list options such as onlynet would be merged.
+# This must run before the Tor proxy check below, which looks for proxy= in the
+# config file.
+if grep -q '^# User-supplied args:' "${CONF_FILE}"; then
+    if [[ -n "${DAEMON_ARGS:-}" ]]; then
+        cp -p "${CONF_FILE}" "${CONF_FILE}.bak"
+        log "DAEMON_ARGS now apply on every start; removing the old copy from ${CONF_FILE} (backup: jumpcoin.conf.bak):"
+        sed -n '/^# User-supplied args:/,/^[[:space:]]*$/{/^#/d;/^[[:space:]]*$/d;s/^/[entrypoint]   /;p}' "${CONF_FILE}"
+        sed -i '/^# User-supplied args:/,/^[[:space:]]*$/d' "${CONF_FILE}"
+        chown jumpcoin:jumpcoin "${CONF_FILE}" "${CONF_FILE}.bak"
+    else
+        # Never drop these silently: they may contain onlynet=onion.
+        log "WARNING: ${CONF_FILE} still contains options from an earlier DAEMON_ARGS; edit the file to remove them"
+    fi
 fi
 
 # Auto-configure Tor proxy for the :tor image variant.
@@ -139,26 +156,26 @@ if [[ -f "${LOCK_FILE}" ]]; then
     rm -f "${LOCK_FILE}"
 fi
 
-if [[ -n "${DAEMON_ARGS}" ]]; then
-    # Idempotent: only append once so repeated restarts don't grow the file.
-    # DAEMON_ARGS changes take effect after a full data-dir reset.
-    if ! grep -q '^# User-supplied args:' "${CONF_FILE}"; then
-        log "Appending DAEMON_ARGS to ${CONF_FILE}"
-        printf '\n# User-supplied args:\n' >> "${CONF_FILE}"
-        # Strip leading dashes (conf format is key=value, not -key=value)
-        # and write one option per line so each is parsed independently.
-        for arg in ${DAEMON_ARGS}; do
-            arg="${arg#--}"
-            arg="${arg#-}"
-            # v28 rejects bare options such as "noonion" in the config file.
-            [[ "${arg}" == *=* ]] || arg="${arg}=1"
-            printf '%s\n' "${arg}" >> "${CONF_FILE}"
-        done
-        chown jumpcoin:jumpcoin "${CONF_FILE}"
+# RPC only listens inside the container unless RPC_EXPOSE=true.  v28 needs
+# rpcbind in addition to rpcallowip to accept other hosts.
+export JUMPCOIN_RPC_ARGS=""
+if [[ "${RPC_EXPOSE:-false}" == "true" ]]; then
+    # The config file wins over RPC_PASSWORD once it exists, so check that.
+    _rpc_password="$(sed -n 's/^[[:space:]]*rpcpassword[[:space:]]*=[[:space:]]*//p' "${CONF_FILE}" | head -n 1)"
+    if [[ -z "${_rpc_password}" || "${_rpc_password}" == "jumpcoin" ]]; then
+        log "ERROR: RPC_EXPOSE ignored - rpcpassword in ${CONF_FILE} is empty or the default"
     else
-        log "WARNING: DAEMON_ARGS already applied to ${CONF_FILE} — changes are ignored until the data dir is reset"
+        log "RPC accepts connections from ${WALLET_RPCALLOWIP}"
+        JUMPCOIN_RPC_ARGS="-rpcbind=0.0.0.0 -rpcallowip=${WALLET_RPCALLOWIP}"
     fi
 fi
+
+# True if the node is restricted to onion peers, by config or DAEMON_ARGS.
+onion_only() {
+    { grep -E '^onlynet=' "${CONF_FILE}" || true
+      printf '%s\n' "${DAEMON_ARGS:-}" | tr -s '[:space:]' '\n' | sed -n 's/^-*\(onlynet=\)/\1/p'
+    } | sort -u | { _nets="$(cat)"; [[ "${_nets}" == "onlynet=onion" || "${_nets}" == "onlynet=tor" ]]; }
+}
 
 # Add the image's current Tor v3 bootstrap peers even when jumpcoin.conf
 # already exists.  This lets upgraded onion-only nodes discover the network
@@ -196,7 +213,7 @@ fi
 # Tor bootstrap list.
 if [[ "${CLEARNET_BOOTSTRAP_ENABLED:-true}" != "false" ]] \
     && [[ -r "${CLEARNET_BOOTSTRAP_FILE}" ]] \
-    && ! grep -Eq '^onlynet=(onion|tor)$' "${CONF_FILE}"; then
+    && ! onion_only; then
     _bootstrap_changed=false
     while IFS= read -r _peer || [[ -n "${_peer}" ]]; do
         case "${_peer}" in
@@ -218,6 +235,20 @@ if [[ "${CLEARNET_BOOTSTRAP_ENABLED:-true}" != "false" ]] \
     if [[ "${_bootstrap_changed}" == "true" ]]; then
         chown jumpcoin:jumpcoin "${CONF_FILE}"
     fi
+fi
+
+# A node that was switched to onion-only must not keep bundled clearnet peers.
+if [[ -r "${CLEARNET_BOOTSTRAP_FILE}" ]] && onion_only; then
+    while IFS= read -r _peer || [[ -n "${_peer}" ]]; do
+        case "${_peer}" in
+            ""|\#*) continue ;;
+        esac
+        if grep -Fqx "addnode=${_peer}" "${CONF_FILE}"; then
+            log "Onion-only: removing clearnet bootstrap peer ${_peer}"
+            _escaped="${_peer//./\\.}"
+            sed -i "/^addnode=${_escaped}\$/d" "${CONF_FILE}"
+        fi
+    done < "${CLEARNET_BOOTSTRAP_FILE}"
 fi
 
 # -----------------------------------------------------------------------

@@ -77,6 +77,7 @@ All knobs live as environment variables in `docker-compose.yml`:
 | `RPC_PASSWORD`     | `jumpcoin`    | **Change me** before going public         |
 | `RPC_PORT`         | `31240`       |                                           |
 | `P2P_PORT`         | `31242`       |                                           |
+| `RPC_EXPOSE`       | `false`       | `true` makes RPC reachable from outside; refused with the default password |
 | `WALLET_RPCALLOWIP`| `127.0.0.1`   | CIDR list                                 |
 | `VNC_PORT`         | `5900`        |                                           |
 | `NOVNC_PORT`       | `6080`        |                                           |
@@ -84,7 +85,7 @@ All knobs live as environment variables in `docker-compose.yml`:
 | `DISPLAY_HEIGHT`   | `800`         |                                           |
 | `DISPLAY_DEPTH`    | `24`          |                                           |
 | `VNC_PASSWORD`     | _(unset)_     | Set to require VNC auth                   |
-| `DAEMON_ARGS`      | _(unset)_     | Extra `jumpcoind` CLI args, e.g. pruning  |
+| `DAEMON_ARGS`      | _(unset)_     | Extra wallet options, applied on every start |
 | `TOR_BOOTSTRAP_ENABLED` | `true`   | Add bundled Tor v3 bootstrap peers        |
 | `CLEARNET_BOOTSTRAP_ENABLED` | `true` | Add bundled clearnet bootstrap peers   |
 
