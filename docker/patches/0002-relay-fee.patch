@@ -1,0 +1,78 @@
+diff --git a/src/net_processing.cpp b/src/net_processing.cpp
+index 694a240aa7..ff7e322464 100644
+--- a/src/net_processing.cpp
++++ b/src/net_processing.cpp
+@@ -6208,8 +6208,11 @@ void PeerManagerImpl::MaybeSendFeefilter(CNode& pto, Peer& peer, std::chrono::mi
+     // transactions to us, regardless of feefilter state.
+     if (pto.IsBlockOnlyConn()) return;
+ 
+-    // Blackcoin: feefilter can never be lower than TX_FEE_PER_KB
+-    CAmount currentFilter = std::max<CAmount>(m_mempool.m_opts.min_relay_feerate.GetFeePerK(), TX_FEE_PER_KB);
++    CAmount currentFilter = m_mempool.m_opts.min_relay_feerate.GetFeePerK();
++    // Blackcoin: feefilter can never be lower than TX_FEE_PER_KB once Protocol V3.1 is active
++    if (m_chainparams.GetConsensus().IsProtocolV3_1(GetAdjustedTimeSeconds())) {
++        currentFilter = std::max<CAmount>(currentFilter, TX_FEE_PER_KB);
++    }
+ 
+     if (m_chainman.IsInitialBlockDownload()) {
+         // Received tx-inv messages are discarded when the active
+diff --git a/src/node/mempool_args.cpp b/src/node/mempool_args.cpp
+index c6344282ae..cc5aa40734 100644
+--- a/src/node/mempool_args.cpp
++++ b/src/node/mempool_args.cpp
+@@ -60,7 +60,7 @@ util::Result<void> ApplyArgsManOptions(const ArgsManager& argsman, const CChainP
+ 
+     if (argsman.IsArgSet("-minrelaytxfee")) {
+         if (std::optional<CAmount> min_relay_feerate = ParseMoney(argsman.GetArg("-minrelaytxfee", ""))) {
+-            // Blackcoin: -minrelaytxfee cannot be lower than the protocol minimum fee (DEFAULT_MIN_RELAY_TX_FEE == TX_FEE_PER_KB)
++            // Blackcoin: -minrelaytxfee cannot be lower than the protocol minimum fee (DEFAULT_MIN_RELAY_TX_FEE)
+             if (min_relay_feerate.value() < static_cast<CAmount>(DEFAULT_MIN_RELAY_TX_FEE)) {
+                 LogPrintf("Increasing minrelaytxfee to %s to match minimum required fee\n", CFeeRate{DEFAULT_MIN_RELAY_TX_FEE}.ToString());
+                 mempool_opts.min_relay_feerate = CFeeRate{DEFAULT_MIN_RELAY_TX_FEE};
+diff --git a/src/policy/policy.h b/src/policy/policy.h
+index b2bc8c0a24..2120c1e353 100644
+--- a/src/policy/policy.h
++++ b/src/policy/policy.h
+@@ -22,7 +22,7 @@ class CScript;
+ /** Default for -blockmaxweight, which controls the range of block weights the mining code will create **/
+ static constexpr unsigned int DEFAULT_BLOCK_MAX_WEIGHT{MAX_BLOCK_WEIGHT - 4000};
+ /** Default for -blockmintxfee, which sets the minimum feerate for a transaction in blocks created by mining code **/
+-static constexpr unsigned int DEFAULT_BLOCK_MIN_TX_FEE{100000};
++static constexpr unsigned int DEFAULT_BLOCK_MIN_TX_FEE{10000};
+ /** The maximum weight for transactions we're willing to relay/mine */
+ static constexpr int32_t MAX_STANDARD_TX_WEIGHT{400000};
+ /** The minimum non-witness size for transactions we're willing to relay/mine: one larger than 64  */
+@@ -51,12 +51,13 @@ static constexpr unsigned int MAX_STANDARD_SCRIPTSIG_SIZE{1650};
+  * Changing the dust limit changes which transactions are
+  * standard and should be done with care and ideally rarely. It makes sense to
+  * only increase the dust limit after prior releases were already not creating
+- * outputs below the new threshold */
+-static constexpr unsigned int DUST_RELAY_TX_FEE{100000};
++ * outputs below the new threshold.
++ * Jumpcoin: matches 13.2, where dust was defined as 3 * minRelayTxFee. */
++static constexpr unsigned int DUST_RELAY_TX_FEE{30000};
+ /** Default for -minrelaytxfee, minimum relay fee for transactions */
+-static constexpr unsigned int DEFAULT_MIN_RELAY_TX_FEE{100000};
++static constexpr unsigned int DEFAULT_MIN_RELAY_TX_FEE{10000};
+ /** Default for -incrementalrelayfee, minimum feerate increase for mempool limiting or replacement **/
+-static constexpr unsigned int DEFAULT_INCREMENTAL_RELAY_FEE{100000};
++static constexpr unsigned int DEFAULT_INCREMENTAL_RELAY_FEE{10000};
+ /** Default for -limitancestorcount, max number of in-mempool ancestors */
+ static constexpr unsigned int DEFAULT_ANCESTOR_LIMIT{25};
+ /** Default for -limitancestorsize, maximum kilobytes of tx + all in-mempool ancestors */
+diff --git a/src/validation.h b/src/validation.h
+index fe27d1fc59..fb375a54fa 100644
+--- a/src/validation.h
++++ b/src/validation.h
+@@ -76,9 +76,9 @@ class SignalInterrupt;
+ 
+ /** Minimum fee for transactions */
+ static const unsigned int MIN_TX_FEE = 10000;
+-/** Minimum fee per kB */
++/** Minimum fee per kB once Protocol V3.1 is active */
+ static constexpr unsigned int TX_FEE_PER_KB = 100000;
+-static_assert(DEFAULT_MIN_RELAY_TX_FEE == TX_FEE_PER_KB, "DEFAULT_MIN_RELAY_TX_FEE must match TX_FEE_PER_KB");
++static_assert(DEFAULT_MIN_RELAY_TX_FEE <= TX_FEE_PER_KB, "DEFAULT_MIN_RELAY_TX_FEE must not exceed TX_FEE_PER_KB");
+ // blackcoin: probably not needed, no pruning allowed
+ /** Block files containing a block-height within MIN_BLOCKS_TO_KEEP of ActiveChain().Tip() will not be pruned. */
+ static const unsigned int MIN_BLOCKS_TO_KEEP = 288;

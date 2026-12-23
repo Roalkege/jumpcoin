@@ -4,3 +4,6 @@
 # Shell scripts and config files always LF — CRLF breaks Docker runtime parsing
 *.sh   text eol=lf
 *.conf text eol=lf
+
+# Patches are applied inside the Linux build
+*.patch text eol=lf

@@ -86,6 +86,14 @@ RUN git init -q . \
     && git checkout -q FETCH_HEAD \
     && echo "Building Jumpcoin ${JUMPCOIN_VERSION} ($(git rev-parse HEAD))"
 
+# Fixes that are submitted upstream but not part of the pinned commit yet.  The
+# build fails if one no longer applies; delete it once JUMPCOIN_COMMIT has it.
+COPY docker/patches/ /tmp/patches/
+RUN for p in /tmp/patches/*.patch; do \
+        echo "Applying ${p##*/}"; \
+        git apply --verbose "$p" || exit 1; \
+    done
+
 COPY --from=bdb ${BDB_PREFIX} ${BDB_PREFIX}
 
 RUN find . \( -name '*.sh' -o -name config.guess -o -name config.sub \) -exec chmod +x {} + \

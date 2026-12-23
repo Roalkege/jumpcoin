@@ -125,6 +125,17 @@ ARG JUMPCOIN_COMMIT=d2475a8653517f69babbf6d991e2e87ea82b99d0
 `git ls-remote https://github.com/Jumperbillijumper/jumpcoin.git` lists the
 commit for each tag (for annotated tags use the line ending in `^{}`).
 
+Fixes that upstream has not merged yet are in `docker/patches/` and applied on
+top of that commit:
+
+| Patch | Upstream PR |
+|---|---|
+| `0001-headers-sync-abort.patch` | [#13](https://github.com/Jumperbillijumper/jumpcoin/pull/13) |
+| `0002-relay-fee.patch` | [#14](https://github.com/Jumperbillijumper/jumpcoin/pull/14) |
+
+The build stops if a patch no longer applies.  Delete a patch once the pinned
+commit contains it.
+
 ## Why build Berkeley DB from source?
 
 Wallets created by Jumpcoin 13.x use Berkeley DB 6.2.  Ubuntu only ships 5.3,

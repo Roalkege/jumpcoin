@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Header sync restarts** (`docker/patches/0001-headers-sync-abort.patch`): a
+  new block announced during the initial sync no longer aborts it.
+- **Relay fee** (`docker/patches/0002-relay-fee.patch`): use the 13.2 minimum of
+  0.0001 JUMP/kB again, so transactions from 13.2 wallets are relayed and
+  included in blocks.
 - **Unclean wallet shutdown** (`docker/supervisord.conf`, `docker-compose.yml`):
   allow up to 150 seconds for flushing instead of killing the wallet after 10.
 - Bare options such as `noonion` in an existing config become `noonion=1`, as
