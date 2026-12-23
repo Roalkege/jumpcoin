@@ -1,8 +1,8 @@
 # Jumpcoin Docker
 
 Single-container deployment of the Jumpcoin Qt wallet, accessible from any
-modern browser through **noVNC**. The container also runs `jumpcoind` so the
-Qt wallet has a local node to talk to out of the box.
+modern browser through **noVNC**. The Qt wallet contains the full node and
+serves RPC itself; no separate `jumpcoind` is running.
 
 ## Architecture
 
@@ -13,13 +13,13 @@ Qt wallet has a local node to talk to out of the box.
                          websockify
                               │
                               ▼
-                         x0vncserver (:5900)  ◀── TigerVNC
+                         x11vnc (:5900)
                               │
                               ▼
-   Xvfb (:99) ◀── openbox  ◀── jumpcoin-qt  ──RPC──▶  jumpcoind
-                                                          │
-                                                          ▼
-                                                       P2P (:31242)
+   Xvfb (:99) ◀── openbox  ◀── jumpcoin-qt (node, wallet, RPC :31240)
+                                   │
+                                   ▼
+                                P2P (:31242)
 ```
 
 Everything is supervised by `supervisord` and runs as the unprivileged
@@ -28,7 +28,7 @@ Everything is supervised by `supervisord` and runs as the unprivileged
 ## Quick start
 
 ```bash
-# 1. Build the image (compiles jumpcoind + jumpcoin-qt from this tree)
+# 1. Build the image (compiles the pinned official Jumpcoin release)
 docker compose build
 
 # 2. Start in the background
@@ -69,20 +69,6 @@ To start over from scratch: `docker volume rm jumpcoin-data`.
 
 ## Configuration
 
-### Why is `disablewallet=1` set in `jumpcoin.conf`?
-
-Both `jumpcoind` and `jumpcoin-qt` are running inside the container. If both
-processes try to lock `wallet.dat`, one of them dies with
-`Cannot obtain a lock on data directory`. The fix: the headless daemon runs
-**without** the wallet (`disablewallet=1`), the Qt GUI runs **with** the
-wallet. From the user's point of view nothing changes - the wallet is fully
-functional through the Qt UI, the daemon just acts as a P2P/RPC node.
-
-If you need CLI access to the wallet (e.g. `jumpcoin-cli sendtoaddress ...`),
-set `WALLET_FROM_DAEMON=1` in `docker-compose.yml` and remove
-`disablewallet=1` from the generated config. The Qt wallet will then connect
-to the daemon's wallet via RPC instead of opening the file itself.
-
 All knobs live as environment variables in `docker-compose.yml`:
 
 | Variable           | Default       | Notes                                     |
@@ -111,7 +97,7 @@ alone.
 
 ```bash
 docker exec -it jumpcoin-qt \
-    jumpcoin-cli -conf=/home/jumpcoin/.jumpcoin/jumpcoin.conf getinfo
+    jumpcoin-cli -conf=/home/jumpcoin/.jumpcoin/jumpcoin.conf getblockchaininfo
 ```
 
 ## File layout
@@ -125,14 +111,24 @@ docker/menu.xml           - right-click menu for openbox
 .dockerignore             - keeps the build context small
 ```
 
-## Why build Berkeley DB 4.8 from source?
+## Jumpcoin version
 
-The wallet code targets BDB 4.8 specifically. Ubuntu 22.04 only ships BDB 5.3,
-which would either fail to build or, with `--with-incompatible-bdb`, produce
-`wallet.dat` files that aren't portable across BDB versions. The `contrib/install_db4.sh`
-script (provided by the upstream project) downloads and builds BDB 4.8.30 cleanly,
-so the build is reproducible and `wallet.dat` files are portable.
+The source is not taken from this repository.  The build fetches the official
+one at a fixed commit.  To upgrade, change both values in the `Dockerfile`:
 
+```dockerfile
+ARG JUMPCOIN_VERSION=v28.4.2-beta4
+ARG JUMPCOIN_COMMIT=d2475a8653517f69babbf6d991e2e87ea82b99d0
+```
+
+`git ls-remote https://github.com/Jumperbillijumper/jumpcoin.git` lists the
+commit for each tag (for annotated tags use the line ending in `^{}`).
+
+## Why build Berkeley DB from source?
+
+Wallets created by Jumpcoin 13.x use Berkeley DB 6.2.  Ubuntu only ships 5.3,
+and the official v28 binaries contain no BDB at all.  Linking 6.2.32 statically
+lets this image open an existing `wallet.dat` without migrating it.
 
 ## Logs
 
@@ -151,6 +147,6 @@ docker logs -f jumpcoin-qt
 ## Image size & build time
 
 - Cold build: ~10-20 min on a 4-core machine (compiles Qt-wallet from source)
-- Image size: ~1.3 GB (Ubuntu 22.04 + Qt5 + TigerVNC + noVNC)
+- Image size: ~1.3 GB (Ubuntu 24.04 + Qt5 + x11vnc + noVNC)
 - Re-builds are fast: only the `COPY . .` layer changes when you touch
   source files

@@ -18,9 +18,11 @@ services:
       dockerfile: Dockerfile
       args:
         WITH_TOR: "true"
-    image: ghcr.io/roalkege/jumpcoin:tor
+    image: ghcr.io/roalkege/jumpcoin:beta-tor
     container_name: jumpcoin-qt
     restart: unless-stopped
+    # Give the wallet time to flush its databases before Docker kills it.
+    stop_grace_period: 3m
 
     # The container exposes 4 ports:
     #   6080  -> noVNC  (open in browser)
@@ -48,8 +50,10 @@ services:
       # On Unraid, change "./peers.dat" to the absolute path of your
       # host file, e.g. "/mnt/user/appdata/jumpcoin/peers.dat".
       #
+      # Normally leave this off: with the file mounted, the wallet cannot save
+      # the peers it learns (including Tor v3 addresses).
+      #
       # - ./peers.dat:/home/jumpcoin/.jumpcoin/peers.dat:ro
-      - ./peers.dat:/home/jumpcoin/.jumpcoin/peers.dat:ro
 
     # RPC credentials for the embedded jumpcoind
     environment:
@@ -102,9 +106,10 @@ services:
   #     dockerfile: Dockerfile
   #     args:
   #       WITH_TOR: "true"
-  #   image: ghcr.io/roalkege/jumpcoin:tor
+  #   image: ghcr.io/roalkege/jumpcoin:beta-tor
   #   container_name: jumpcoin-qt-tor
   #   restart: unless-stopped
+  #   stop_grace_period: 3m
   #
   #   ports:
   #     - "6082:6080"      # noVNC web UI (different host port)

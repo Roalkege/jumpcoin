@@ -44,6 +44,40 @@ chown jumpcoin:jumpcoin /home/jumpcoin/Desktop/jumpcoin-qt.desktop
 chown -R jumpcoin:jumpcoin /var/run /var/log/supervisor /var/lock 2>/dev/null || true
 
 # -----------------------------------------------------------------------
+# 1b. One-time upgrade of a Jumpcoin 13.x data directory
+#
+# v28 cannot read the old block index and refuses to start.  Move the old
+# chain data aside (never delete it) and keep a copy of the wallet, so going
+# back to a 13.x image stays possible.  settings.json is only ever written by
+# the new version, so its absence identifies a 13.x data directory.
+# -----------------------------------------------------------------------
+if [[ -d "${DATA_DIR}/blocks/index" && ! -e "${DATA_DIR}/settings.json" ]]; then
+    BACKUP_DIR="${DATA_DIR}/pre-v28-backup-$(date -u +%Y%m%dT%H%M%SZ)"
+    log "Jumpcoin 13.x data directory detected - backing up to ${BACKUP_DIR}"
+    mkdir "${BACKUP_DIR}"
+    # Copy the wallet first: if this fails, set -e aborts before any change.
+    for _item in wallet.dat database jumpcoin.conf onion_v3_private_key; do
+        if [[ -e "${DATA_DIR}/${_item}" ]]; then
+            cp -a "${DATA_DIR}/${_item}" "${BACKUP_DIR}/"
+        fi
+    done
+    for _item in chainstate blocks; do
+        if [[ -e "${DATA_DIR}/${_item}" ]]; then
+            mv "${DATA_DIR}/${_item}" "${BACKUP_DIR}/"
+        fi
+    done
+    chown -R jumpcoin:jumpcoin "${BACKUP_DIR}" 2>/dev/null || true
+    log "The blockchain will be downloaded again; the wallet stays in place"
+fi
+
+# An empty peers.dat (left behind as a mount point by older setups) is
+# rejected as corrupt by v28.
+if [[ -f "${DATA_DIR}/peers.dat" && ! -s "${DATA_DIR}/peers.dat" ]]; then
+    rm -f "${DATA_DIR}/peers.dat" 2>/dev/null \
+        || log "WARNING: peers.dat is empty and cannot be removed"
+fi
+
+# -----------------------------------------------------------------------
 # 2. jumpcoin.conf  (only generated if it doesn't already exist)
 # -----------------------------------------------------------------------
 if [[ "${RPC_USER:-}" == "jumpcoin" && "${RPC_PASSWORD:-}" == "jumpcoin" ]]; then
@@ -74,6 +108,13 @@ else
         sed -i 's/^[[:space:]]*disablewallet=1/# disablewallet=1 (was: 1, now enabled)/' "${CONF_FILE}"
         chown jumpcoin:jumpcoin "${CONF_FILE}"
     fi
+fi
+
+# Older images wrote bare options (e.g. "noonion"), which v28 rejects.
+if grep -Eq '^[a-z][a-z0-9]*[[:space:]]*$' "${CONF_FILE}"; then
+    log "Converting bare options in ${CONF_FILE} to option=1"
+    sed -i -E 's/^([a-z][a-z0-9]*)[[:space:]]*$/\1=1/' "${CONF_FILE}"
+    chown jumpcoin:jumpcoin "${CONF_FILE}"
 fi
 
 # Auto-configure Tor proxy for the :tor image variant.
@@ -109,6 +150,8 @@ if [[ -n "${DAEMON_ARGS}" ]]; then
         for arg in ${DAEMON_ARGS}; do
             arg="${arg#--}"
             arg="${arg#-}"
+            # v28 rejects bare options such as "noonion" in the config file.
+            [[ "${arg}" == *=* ]] || arg="${arg}=1"
             printf '%s\n' "${arg}" >> "${CONF_FILE}"
         done
         chown jumpcoin:jumpcoin "${CONF_FILE}"

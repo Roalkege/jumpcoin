@@ -56,7 +56,7 @@ Data (blockchain, wallet, config) is persisted under the Appdata Path you config
   <Config Name="Display Height"    Target="DISPLAY_HEIGHT"    Default="800"          Description="Vertical resolution of the virtual desktop in pixels."                                                                                      Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Extra Daemon Args" Target="DAEMON_ARGS"       Default=""             Description="Extra jumpcoin-qt arguments, e.g. -maxconnections=20 -onlynet=ipv4."                                                                       Type="Variable" Display="advanced" Required="false" Mask="false"/>
 
-  <ExtraParams>--shm-size=256m</ExtraParams>
+  <ExtraParams>--shm-size=256m --stop-timeout=180</ExtraParams>
 
   <Branch>
     <Tag>latest</Tag>

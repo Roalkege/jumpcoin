@@ -2,55 +2,57 @@
 
 # ==============================================================================
 #  Jumpcoin Qt-Wallet Container
-#  - Builds jumpcoind + jumpcoin-qt from this source tree
-#  - Runs jumpcoind, Xvfb, TigerVNC, noVNC and the Qt wallet in one container
+#  - Builds jumpcoind + jumpcoin-qt from the official upstream source
+#  - Runs Xvfb, x11vnc, noVNC and the Qt wallet in one container
 #  - Wallet is reachable via browser (noVNC) or any VNC client
 # ==============================================================================
 
-ARG UBUNTU_VERSION=22.04
+ARG UBUNTU_VERSION=24.04
 ARG BDB_VERSION=6.2.32
 ARG BDB_PREFIX=/opt/bdb
 
 # ------------------------------------------------------------------------------
-#  Stage 1: Build
+#  Stage 1a: Toolchain and build dependencies
 # ------------------------------------------------------------------------------
-FROM ubuntu:${UBUNTU_VERSION} AS builder
+FROM ubuntu:${UBUNTU_VERSION} AS toolchain
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG BDB_VERSION
-ARG BDB_PREFIX
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
         autotools-dev \
         automake \
         autoconf \
-        autoconf-archive \
         libtool \
-        libtool-bin \
         pkg-config \
-        gettext \
-        m4 \
+        bsdmainutils \
+        python3 \
         ca-certificates \
         git \
         curl \
-        wget \
-        libssl-dev \
-        libboost-all-dev \
+        libboost-dev \
         libevent-dev \
+        libsqlite3-dev \
         libqrencode-dev \
-        libprotobuf-dev \
-        protobuf-compiler \
         libminiupnpc-dev \
         libzmq3-dev \
         qtbase5-dev \
         qttools5-dev \
         qttools5-dev-tools \
-        libqt5svg5-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Build Berkeley DB 6.2.32 statically — same version used by the official
-# wallet binary, ensuring wallet.dat compatibility.
+# ------------------------------------------------------------------------------
+#  Stage 1b: Berkeley DB 6.2.32 (static)
+#
+#  The official v28 binaries are built without BDB and cannot open a legacy
+#  wallet.dat directly.  Keeping BDB lets this image load the wallet created
+#  by Jumpcoin 13.x; migrating it to SQLite stays optional.
+# ------------------------------------------------------------------------------
+FROM toolchain AS bdb
+
+ARG BDB_VERSION
+ARG BDB_PREFIX
+
 RUN curl -fsSL "https://download.oracle.com/berkeley-db/db-${BDB_VERSION}.tar.gz" \
         | tar -xz -C /tmp \
     && cd "/tmp/db-${BDB_VERSION}/build_unix" \
@@ -59,38 +61,48 @@ RUN curl -fsSL "https://download.oracle.com/berkeley-db/db-${BDB_VERSION}.tar.gz
         --enable-cxx \
         --disable-shared \
         --disable-replication \
-    && make -j"$(nproc)" \
-    && make install \
+        --with-pic \
+    && make -j"$(nproc)" libdb_cxx-6.2.a libdb-6.2.a \
+    && make install_lib install_include \
     && rm -rf "/tmp/db-${BDB_VERSION}"
+
+# ------------------------------------------------------------------------------
+#  Stage 1c: Jumpcoin
+#
+#  Built from the official repository.  The commit is what gets fetched, so a
+#  moved tag can never change the build.  To upgrade, update both values.
+# ------------------------------------------------------------------------------
+FROM toolchain AS builder
+
+ARG BDB_PREFIX
+ARG JUMPCOIN_REPO=https://github.com/Jumperbillijumper/jumpcoin.git
+ARG JUMPCOIN_VERSION=v28.4.2-beta4
+ARG JUMPCOIN_COMMIT=d2475a8653517f69babbf6d991e2e87ea82b99d0
 
 WORKDIR /src
 
-# Copy the source tree
-COPY . .
+RUN git init -q . \
+    && git fetch -q --depth 1 "${JUMPCOIN_REPO}" "${JUMPCOIN_COMMIT}" \
+    && git checkout -q FETCH_HEAD \
+    && echo "Building Jumpcoin ${JUMPCOIN_VERSION} ($(git rev-parse HEAD))"
 
-RUN chmod +x ./share/genbuild.sh \
-    && /bin/sh ./autogen.sh \
+COPY --from=bdb ${BDB_PREFIX} ${BDB_PREFIX}
+
+RUN find . \( -name '*.sh' -o -name config.guess -o -name config.sub \) -exec chmod +x {} + \
+    && ./autogen.sh \
     && ./configure \
         --prefix=/usr/local \
         --with-gui=qt5 \
-        --with-incompatible-bdb \
+        --with-sqlite=yes \
+        --with-bdb \
         --disable-tests \
         --disable-bench \
-        --disable-hardening \
-        --disable-fuzz \
         --disable-fuzz-binary \
+        --disable-man \
         BDB_LIBS="-L${BDB_PREFIX}/lib -ldb_cxx-6.2" \
         BDB_CFLAGS="-I${BDB_PREFIX}/include" \
     && make -j"$(nproc)" \
-    && make install DESTDIR=/install \
-    && test -x /install/usr/local/bin/jumpcoind \
-    && test -x /install/usr/local/bin/jumpcoin-qt \
-    && test -x /install/usr/local/bin/jumpcoin-cli \
-    && test -x /install/usr/local/bin/jumpcoin-tx \
-    && strip /install/usr/local/bin/jumpcoind \
-             /install/usr/local/bin/jumpcoin-qt \
-             /install/usr/local/bin/jumpcoin-cli \
-             /install/usr/local/bin/jumpcoin-tx
+    && make install-strip DESTDIR=/install
 
 # ------------------------------------------------------------------------------
 #  Stage 2: Runtime
@@ -100,7 +112,7 @@ FROM ubuntu:${UBUNTU_VERSION} AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
 ARG NOVNC_VERSION=1.5.0
 ARG WEBSOCKIFY_VERSION=0.12.0
-ARG TOR_DIST=jammy
+ARG TOR_DIST=noble
 # WITH_TOR=true bundles the Tor daemon into the image and starts it
 # under supervisord.  The wallet then reaches onion peers through the
 # bundled SOCKS5 proxy at 127.0.0.1:9050.  Combined with the
@@ -142,8 +154,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         fonts-liberation \
         libfontconfig1 \
         libgl1-mesa-dri \
-        libgl1-mesa-glx \
-        libegl1-mesa \
+        libgl1 \
+        libegl1 \
         libdbus-1-3 \
         libxkbcommon0 \
         libxcb-cursor0 \
@@ -158,26 +170,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libxcb-xinerama0 \
         libxcb-xkb1 \
         libxkbcommon-x11-0 \
-        libqt5core5a \
-        libqt5dbus5 \
-        libqt5gui5 \
-        libqt5network5 \
-        libqt5svg5 \
-        libqt5widgets5 \
-        libqt5x11extras5 \
+        libqt5core5t64 \
+        libqt5dbus5t64 \
+        libqt5gui5t64 \
+        libqt5network5t64 \
+        libqt5widgets5t64 \
         libqrencode4 \
-        libprotobuf23 \
-        libevent-2.1-7 \
-        libevent-pthreads-2.1-7 \
-        libssl3 \
-        libboost-system1.74.0 \
-        libboost-filesystem1.74.0 \
-        libboost-thread1.74.0 \
-        libboost-chrono1.74.0 \
-        libboost-atomic1.74.0 \
-        libboost-program-options1.74.0 \
+        libevent-2.1-7t64 \
+        libevent-core-2.1-7t64 \
+        libevent-extra-2.1-7t64 \
+        libevent-pthreads-2.1-7t64 \
+        libsqlite3-0 \
         libzmq5 \
         libminiupnpc17 \
+        procps \
+        python3 \
         tigervnc-tools \
         x11vnc \
         netcat-openbsd \
@@ -195,10 +202,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Optional Tor daemon. Only installed when the image is built with
 # WITH_TOR=true (e.g. the :tor tag); the :latest tag stays slim.
 #
-# Ubuntu 22.04 ships Tor 0.4.6, which has been end-of-life since 2022 and
-# can no longer bootstrap reliably against the current directory consensus.
-# Use the Tor Project's signed package repository so :tor images contain a
-# supported client and receive its current directory/fallback metadata.
+# Use the Tor Project's signed package repository instead of the Ubuntu
+# package so :tor images contain a supported client and current directory
+# metadata.
 RUN if [ "$WITH_TOR" = "true" ]; then \
         curl -fsSL https://deb.torproject.org/torproject.org/A3C4F0F979CAA22CDBA8F512EE8CBC9E886DDD89.asc \
             | gpg --dearmor -o /usr/share/keyrings/deb.torproject.org-keyring.gpg \
@@ -221,25 +227,18 @@ RUN mkdir -p /opt/novnc /opt/websockify \
     && chmod +x /opt/novnc/utils/novnc_proxy \
     && chmod +x /opt/websockify/websockify.py
 
-# Copy binaries from the build stage.
-COPY --from=builder /install /install
-RUN mkdir -p /usr/local/bin \
-    && cp -a /install/usr/local/bin/jumpcoind \
-             /install/usr/local/bin/jumpcoin-qt \
-             /install/usr/local/bin/jumpcoin-cli \
-             /install/usr/local/bin/jumpcoin-tx \
-             /usr/local/bin/ \
-    && if [ -d /install/usr/local/lib ]; then \
-        find /install/usr/local/lib -maxdepth 1 \
-            \( -name 'libbitcoinconsensus*' -o -name 'libunivalue*' \) \
-            -exec cp -an {} /usr/local/lib/ \; ; \
-       fi \
-    && rm -rf /install \
-    && /usr/local/bin/jumpcoind --version >/dev/null \
-    && QT_QPA_PLATFORM=offscreen /usr/local/bin/jumpcoin-qt --version >/dev/null
+# Copy binaries from the build stage and fail early on missing libraries.
+COPY --from=builder /install/usr/local/bin/ /usr/local/bin/
+RUN for bin in jumpcoind jumpcoin-qt jumpcoin-cli jumpcoin-tx jumpcoin-wallet; do \
+        if ldd "/usr/local/bin/${bin}" | grep 'not found'; then exit 1; fi; \
+    done \
+    && jumpcoind --version \
+    && QT_QPA_PLATFORM=offscreen jumpcoin-qt --version
 
 # Container layout
-RUN groupadd -g 1000 jumpcoin \
+# Ubuntu 24.04 images ship an "ubuntu" user that already occupies UID 1000.
+RUN { userdel -r ubuntu 2>/dev/null || true; } \
+    && groupadd -g 1000 jumpcoin \
     && useradd -u 1000 -g jumpcoin -m -d /home/jumpcoin -s /bin/bash jumpcoin \
     && if getent group debian-tor >/dev/null 2>&1; then \
            usermod -a -G debian-tor jumpcoin; \

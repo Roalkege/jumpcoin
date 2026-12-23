@@ -44,20 +44,24 @@ jobs:
           images: ghcr.io/${{ env.REGISTRY_OWNER }}/jumpcoin
           tags: |
             type=semver,pattern={{version}}
+            type=raw,value=beta,enable=${{ contains(github.ref_name, '-') }}
             type=sha,format=short
 
       # For the Tor variant we rewrite the generated tag set so that
       # every tag gets a "-tor" suffix (e.g. v1.0.0 -> v1.0.0-tor,
       # v1.0 -> v1.0-tor, 1.0.0-shaabc -> 1.0.0-shaabc-tor).  We also
       # add a single stable "tor" alias for the latest semver tag
-      # so users can pin a major/minor without the SHA.
+      # so users can pin a major/minor without the SHA.  Pre-release tags
+      # (v2.0.0-beta1) move "beta"/"beta-tor" instead, so existing :latest
+      # and :tor users never receive a beta automatically.
       - name: Extract metadata (tor tag set)
         id: meta-tor
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ env.REGISTRY_OWNER }}/jumpcoin
           tags: |
-            type=raw,value=tor
+            type=raw,value=tor,enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=beta-tor,enable=${{ contains(github.ref_name, '-') }}
             type=semver,pattern={{version}},suffix=-tor
             type=sha,format=short,suffix=-tor
 

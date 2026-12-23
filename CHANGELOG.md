@@ -12,7 +12,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **Jumpcoin v28.4.2-beta4** (`Dockerfile`): build the official upstream
+  source at a pinned commit instead of the 13.2.0 tree in this repository.
+  The local Tor v3 patch is no longer needed; upstream supports v3 natively.
+- **Ubuntu 24.04** base image; Tor now comes from the `noble` repository.
+- Berkeley DB 6.2.32 stays linked in, so a 13.x `wallet.dat` opens without
+  migration.
+- Pre-release tags publish `:beta` / `:beta-tor` and no longer move `:tor`.
+- Compose uses the `:beta-tor` image name and no longer mounts `peers.dat`,
+  which prevented the wallet from saving learned peers.
+
+### Added
+
+- **Automatic 13.x data directory upgrade** (`docker/entrypoint.sh`): move the
+  incompatible chain data to `pre-v28-backup-<timestamp>/` and copy the wallet,
+  config and onion key there.  The blockchain is downloaded again.
+
+### Fixed
+
+- **Unclean wallet shutdown** (`docker/supervisord.conf`, `docker-compose.yml`):
+  allow up to 150 seconds for flushing instead of killing the wallet after 10.
+- Bare options such as `noonion` are written as `noonion=1`, as v28 requires.
 
 ---
 
