@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Bare options such as `noonion` in an existing config become `noonion=1`, as
   v28 requires.
 - Switching to `onlynet=onion` removes the bundled clearnet peers.
+- The desktop shortcut starts a stopped wallet again, and the health check
+  notices a stopped wallet; both used to match their own process.
+- The entrypoint no longer writes as root to paths the wallet user controls;
+  supervisord files moved to `/run/supervisor` and `/var/log/supervisor`.
 - Stop writing `fallbackfee`, which v28 does not know.
 
 ---

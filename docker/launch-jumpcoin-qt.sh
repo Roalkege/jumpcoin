@@ -10,10 +10,10 @@
 
 set -euo pipefail
 
-SUPERVISORCTL="supervisorctl -s unix:///home/jumpcoin/.supervisor/supervisor.sock"
+SUPERVISORCTL="supervisorctl -s unix:///run/supervisor/supervisor.sock"
 
 # Already running?  Nothing to do.
-if pgrep -f jumpcoin-qt >/dev/null; then
+if pgrep -x jumpcoin-qt >/dev/null; then
     if command -v notify-send >/dev/null 2>&1; then
         notify-send "Jumpcoin" "Wallet is already running" 2>/dev/null || true
     fi

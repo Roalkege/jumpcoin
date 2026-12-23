@@ -284,7 +284,7 @@ VOLUME ["/home/jumpcoin/.jumpcoin"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=5 \
     CMD nc -z 127.0.0.1 ${NOVNC_PORT} \
         && nc -z 127.0.0.1 ${RPC_PORT} \
-        && pgrep -f jumpcoin-qt >/dev/null \
+        && pgrep -x jumpcoin-qt >/dev/null \
         || exit 1
 
 WORKDIR /home/jumpcoin

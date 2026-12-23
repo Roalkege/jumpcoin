@@ -26,10 +26,11 @@ fi
 # -----------------------------------------------------------------------
 # 1. Make runtime dirs writable for the unprivileged user
 # -----------------------------------------------------------------------
-# supervisord writes its log and pid file here as root, so start from a fresh
-# directory.  No wallet process is running yet.
-rm -rf /home/jumpcoin/.supervisor
-mkdir -p /home/jumpcoin/.supervisor
+# supervisord writes logs and its pid file as root.  Keep those directories
+# owned by root and recreate them, which also clears links or ownership left by
+# older images.  Only the control socket is accessible to the wallet user.
+rm -rf /var/log/supervisor /run/supervisor /home/jumpcoin/.supervisor
+install -d -o root -g root -m 0755 /var/log/supervisor /run/supervisor
 # Skip read-only bind mounts (e.g. user-supplied peers.dat) when
 # fixing ownership; chown on a :ro file would fail and abort the script.
 chown -hR jumpcoin:jumpcoin /home/jumpcoin 2>/dev/null \
@@ -50,10 +51,6 @@ Terminal=false
 Categories=Office;Finance;Network;
 EOF
 as_wallet_user chmod +x /home/jumpcoin/Desktop/jumpcoin-qt.desktop
-
-# Also try to fix /var/run and /var/log/supervisor ownership - this
-# works in most cases but may fail on some host kernels (harmless)
-chown -hR jumpcoin:jumpcoin /var/run /var/log/supervisor /var/lock 2>/dev/null || true
 
 # -----------------------------------------------------------------------
 # 1b. One-time upgrade of a Jumpcoin 13.x data directory
